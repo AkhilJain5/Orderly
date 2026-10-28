@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+**/*.user
+tests/
+.git/
+.gitignore
+README.md
+docker-compose.yml
+azure-pipelines.yml

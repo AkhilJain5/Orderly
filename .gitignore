@@ -1,0 +1,25 @@
+## .NET
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+.vscode/
+.idea/
+*.swp
+
+## Test results / coverage
+TestResults/
+coverage*.xml
+coverage*.json
+*.coverage
+
+## Publish output
+publish/
+*.zip
+
+## Local secrets
+appsettings.Local.json
+.env

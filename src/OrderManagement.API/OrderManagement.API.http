@@ -1,0 +1,48 @@
+@baseUrl = http://localhost:5080
+@token = paste-token-here
+
+### Login as the seeded admin
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@ordermanagement.local",
+  "password": "Admin@12345"
+}
+
+### Register a customer
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+  "firstName": "Rahul",
+  "lastName": "Sharma",
+  "email": "rahul@example.com",
+  "password": "Customer@123",
+  "phone": "9876543210",
+  "address": "Indore, MP"
+}
+
+### List products
+GET {{baseUrl}}/api/products?search=mouse&sortBy=price&page=1&pageSize=10
+
+### Place an order (as customer)
+POST {{baseUrl}}/api/orders
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "items": [
+    { "productId": 1, "quantity": 2 },
+    { "productId": 4, "quantity": 1 }
+  ]
+}
+
+### Move an order to Confirmed (as admin)
+PATCH {{baseUrl}}/api/orders/1/status
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "status": "Confirmed"
+}

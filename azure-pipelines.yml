@@ -1,0 +1,94 @@
+# Azure DevOps CI/CD: build + test on every push/PR, deploy to Azure App Service from main.
+#
+# Before running, create in Azure DevOps:
+#   1. An Azure Resource Manager service connection  -> put its name in 'azureSubscription'
+#   2. An Azure App Service (Linux, .NET 8)          -> put its name in 'webAppName'
+#   3. An environment called 'production'            (Pipelines > Environments)
+# And set these App Service configuration values (not in source control):
+#   ConnectionStrings__DefaultConnection, Jwt__Key, Seed__AdminPassword
+
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+variables:
+  buildConfiguration: 'Release'
+  dotnetVersion: '8.0.x'
+  azureSubscription: 'your-azure-service-connection'
+  webAppName: 'your-app-service-name'
+
+stages:
+  - stage: Build
+    displayName: Build and test
+    jobs:
+      - job: Build
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: UseDotNet@2
+            displayName: Install .NET SDK
+            inputs:
+              packageType: 'sdk'
+              version: '$(dotnetVersion)'
+
+          - script: dotnet restore OrderManagement.sln
+            displayName: Restore
+
+          - script: dotnet build OrderManagement.sln --configuration $(buildConfiguration) --no-restore
+            displayName: Build
+
+          - task: DotNetCoreCLI@2
+            displayName: Run unit tests
+            inputs:
+              command: 'test'
+              projects: 'tests/**/*.csproj'
+              arguments: '--configuration $(buildConfiguration) --no-build --collect:"XPlat Code Coverage"'
+              publishTestResults: true
+
+          - task: PublishCodeCoverageResults@2
+            displayName: Publish code coverage
+            inputs:
+              summaryFileLocation: '$(Agent.TempDirectory)/**/coverage.cobertura.xml'
+
+          - task: DotNetCoreCLI@2
+            displayName: Publish API
+            inputs:
+              command: 'publish'
+              publishWebProjects: false
+              projects: 'src/OrderManagement.API/OrderManagement.API.csproj'
+              arguments: '--configuration $(buildConfiguration) --no-build --output $(Build.ArtifactStagingDirectory)/api'
+              zipAfterPublish: true
+
+          - task: PublishPipelineArtifact@1
+            displayName: Upload artifact
+            inputs:
+              targetPath: '$(Build.ArtifactStagingDirectory)/api'
+              artifact: 'api'
+
+  - stage: Deploy
+    displayName: Deploy to Azure App Service
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployApi
+        environment: 'production'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureWebApp@1
+                  displayName: Deploy API
+                  inputs:
+                    azureSubscription: '$(azureSubscription)'
+                    appType: 'webAppLinux'
+                    appName: '$(webAppName)'
+                    package: '$(Pipeline.Workspace)/api/**/*.zip'
+                    runtimeStack: 'DOTNETCORE|8.0'
