@@ -89,6 +89,11 @@ var app = builder.Build();
 // ---------- HTTP pipeline ----------
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
+// Web UI: serves wwwroot/index.html at "/" plus its CSS and JavaScript.
+// The UI uses hash routes (#/orders), so no server-side fallback route is needed.
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
 if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))
 {
     app.UseSwagger();
@@ -100,7 +105,6 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHealthChecks("/health");
-app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 
 await app.Services.InitialiseDatabaseAsync();
 

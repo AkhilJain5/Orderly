@@ -17,6 +17,7 @@ A production-style **ASP.NET Core 8 Web API** for managing products, customers a
 - **Data integrity:** a `RowVersion` concurrency token on products prevents two simultaneous orders from overselling stock.
 - **Consistent errors:** global exception-handling middleware returns RFC 7807 `ProblemDetails` (400, 401, 403, 404, 409, 422, 500).
 - **Validation:** FluentValidation for every request body and query object, applied automatically by an action filter.
+- **Web UI:** a built-in browser app (served from `wwwroot`) for admins and customers; see [Web UI](#web-ui).
 - **Ops:** `/health` endpoint (includes a database check), Dockerfile, docker-compose with SQL Server, Azure DevOps YAML pipeline.
 
 ## Tech stack
@@ -92,7 +93,7 @@ The app applies migrations automatically on startup and seeds an admin user and 
 dotnet run --project src/OrderManagement.API
 ```
 
-Open http://localhost:5080/swagger
+Open http://localhost:5080 for the web UI, or http://localhost:5080/swagger for the API reference.
 
 > On macOS/Linux there is no LocalDB. Start just the database with `docker compose up -d sqlserver`, then set the connection string once:
 > ```bash
@@ -105,7 +106,31 @@ Open http://localhost:5080/swagger
 docker compose up --build
 ```
 
-Open http://localhost:8080/swagger
+Open http://localhost:8080 for the web UI, or http://localhost:8080/swagger for the API reference.
+
+### Web UI
+
+Open the root URL (http://localhost:5080 or http://localhost:8080 with Docker) and sign in. The UI is plain HTML, CSS and JavaScript in `src/OrderManagement.API/wwwroot`, served by the API itself (`UseDefaultFiles` + `UseStaticFiles` in `Program.cs`), so there is no Node, build step or CORS setup. It uses hash routes (`#/orders`), so no server fallback route is needed.
+
+| Signed in as | Screens |
+|---|---|
+| Admin | **Overview** (orders per status, pending orders to confirm, low stock), **Orders** (filter, open an order, move it to the next status or cancel it), **New order** (order for a customer), **Products** (add, edit, hide, delete), **Customers** (add, edit, delete, see their orders) |
+| Customer | **Shop** (browse products, cart kept in the browser), **My orders** (view, cancel pending orders), **Profile** |
+
+```
+wwwroot/
+├── index.html
+├── css/app.css            # design tokens, light and dark mode, responsive layout
+└── js/
+    ├── app.js             # side rail and hash router; screens per role
+    ├── api.js             # fetch wrapper; turns ProblemDetails into ApiError
+    ├── session.js         # stores the JWT and reads role / customer_id claims
+    ├── cart.js            # customer cart (localStorage)
+    ├── ui.js              # DOM helpers, dialogs, toasts, form errors, status track
+    └── pages/             # login, overview, orders, order-builder, products, customers, profile
+```
+
+Validation errors from the API appear under the matching form fields, and an expired token signs the user out. The UI only reads the JWT for display; every rule (roles, ownership, stock, status transitions) is still enforced by the API.
 
 ### Try it
 
