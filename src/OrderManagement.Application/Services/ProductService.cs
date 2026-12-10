@@ -25,6 +25,9 @@ public class ProductService : IProductService
         var minPrice = query.MinPrice;
         var maxPrice = query.MaxPrice;
         var inStockOnly = query.InStockOnly;
+        var category = string.IsNullOrWhiteSpace(query.Category) ? null : query.Category.Trim().ToLower();
+        var lowStockOnly = query.LowStockOnly;
+        var lowStockThreshold = query.LowStockThreshold;
         var includeInactive = _currentUser.IsAdmin; // customers never see inactive products
 
         Expression<Func<Product, bool>> filter = p =>
@@ -32,18 +35,33 @@ public class ProductService : IProductService
             (search == null || p.Name.ToLower().Contains(search) || p.Sku.ToLower().Contains(search)) &&
             (minPrice == null || p.Price >= minPrice) &&
             (maxPrice == null || p.Price <= maxPrice) &&
-            (!inStockOnly || p.StockQuantity > 0);
+            (!inStockOnly || p.StockQuantity > 0) &&
+            (category == null || (p.Category != null && p.Category.ToLower() == category)) &&
+            (!lowStockOnly || p.StockQuantity <= lowStockThreshold);
 
         Func<IQueryable<Product>, IOrderedQueryable<Product>> orderBy = query.SortBy?.ToLower() switch
         {
             "name" => q => q.OrderBy(p => p.Name),
             "price" => q => q.OrderBy(p => p.Price),
             "price_desc" => q => q.OrderByDescending(p => p.Price),
+            "stock" => q => q.OrderBy(p => p.StockQuantity).ThenBy(p => p.Name),
             _ => q => q.OrderByDescending(p => p.CreatedAt)
         };
 
         var (items, total) = await _uow.Products.GetPagedAsync(query.Page, query.PageSize, filter, orderBy, ct);
         return new PagedResult<ProductDto>(items.Select(p => p.ToDto()).ToList(), query.Page, query.PageSize, total);
+    }
+
+    public async Task<IReadOnlyList<CategoryDto>> GetCategoriesAsync(CancellationToken ct = default)
+    {
+        var includeInactive = _currentUser.IsAdmin;
+        var products = await _uow.Products.ListAsync(p => p.Category != null && (includeInactive || p.IsActive), ct);
+
+        return products
+            .GroupBy(p => p.Category!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(g => new CategoryDto(g.Key, g.Count()))
+            .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     public async Task<ProductDto> GetByIdAsync(int id, CancellationToken ct = default)
@@ -66,6 +84,7 @@ public class ProductService : IProductService
             Name = request.Name.Trim(),
             Description = request.Description?.Trim(),
             Sku = sku,
+            Category = CleanCategory(request.Category),
             Price = request.Price,
             StockQuantity = request.StockQuantity
         };
@@ -85,6 +104,7 @@ public class ProductService : IProductService
         product.Price = request.Price;
         product.StockQuantity = request.StockQuantity;
         product.IsActive = request.IsActive;
+        product.Category = CleanCategory(request.Category);
         product.UpdatedAt = DateTime.UtcNow;
 
         _uow.Products.Update(product);
@@ -112,4 +132,7 @@ public class ProductService : IProductService
 
         await _uow.SaveChangesAsync(ct);
     }
+
+    private static string? CleanCategory(string? category) =>
+        string.IsNullOrWhiteSpace(category) ? null : category.Trim();
 }

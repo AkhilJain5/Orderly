@@ -16,6 +16,7 @@ public class ServiceTestContext
 
     public Mock<IUnitOfWork> UnitOfWork { get; } = new();
     public Mock<ICurrentUserService> CurrentUser { get; } = new();
+    public Mock<IOrderEventPublisher> Events { get; } = new();
 
     public ServiceTestContext()
     {
@@ -30,6 +31,7 @@ public class ServiceTestContext
     {
         CurrentUser.Setup(c => c.IsAdmin).Returns(true);
         CurrentUser.Setup(c => c.CustomerId).Returns((int?)null);
+        CurrentUser.Setup(c => c.Email).Returns("admin@test.local");
         return this;
     }
 
@@ -37,6 +39,7 @@ public class ServiceTestContext
     {
         CurrentUser.Setup(c => c.IsAdmin).Returns(false);
         CurrentUser.Setup(c => c.CustomerId).Returns(customerId);
+        CurrentUser.Setup(c => c.Email).Returns($"customer{customerId}@example.com");
         return this;
     }
 

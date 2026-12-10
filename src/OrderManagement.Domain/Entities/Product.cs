@@ -7,6 +7,9 @@ public class Product : BaseEntity
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
     public string Sku { get; set; } = string.Empty;
+
+    /// <summary>Free-text category used for browsing and filtering, e.g. "Accessories".</summary>
+    public string? Category { get; set; }
     public decimal Price { get; set; }
     public int StockQuantity { get; set; }
     public bool IsActive { get; set; } = true;

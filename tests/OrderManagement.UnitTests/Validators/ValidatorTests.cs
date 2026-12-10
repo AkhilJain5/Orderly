@@ -90,3 +90,47 @@ public class CreateProductRequestValidatorTests
         _validator.TestValidate(request).ShouldHaveValidationErrorFor(x => x.Sku);
     }
 }
+
+public class ChangePasswordRequestValidatorTests
+{
+    private readonly ChangePasswordRequestValidator _validator = new();
+
+    [Fact]
+    public void Strong_new_password_passes()
+    {
+        _validator.TestValidate(new ChangePasswordRequest("Old@12345", "New@12345")).ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Fact]
+    public void Same_password_fails()
+    {
+        _validator.TestValidate(new ChangePasswordRequest("Same@12345", "Same@12345"))
+            .ShouldHaveValidationErrorFor(x => x.NewPassword);
+    }
+
+    [Fact]
+    public void Weak_new_password_fails()
+    {
+        _validator.TestValidate(new ChangePasswordRequest("Old@12345", "short"))
+            .ShouldHaveValidationErrorFor(x => x.NewPassword);
+    }
+}
+
+public class UpdateOrderStatusRequestValidatorTests
+{
+    private readonly UpdateOrderStatusRequestValidator _validator = new();
+
+    [Fact]
+    public void Tracking_number_with_symbols_fails()
+    {
+        _validator.TestValidate(new UpdateOrderStatusRequest(OrderManagement.Domain.Enums.OrderStatus.Shipped, null, "<script>"))
+            .ShouldHaveValidationErrorFor(x => x.TrackingNumber);
+    }
+
+    [Fact]
+    public void Note_and_tracking_number_pass()
+    {
+        _validator.TestValidate(new UpdateOrderStatusRequest(OrderManagement.Domain.Enums.OrderStatus.Shipped, "Packed", "BD-12345"))
+            .ShouldNotHaveAnyValidationErrors();
+    }
+}

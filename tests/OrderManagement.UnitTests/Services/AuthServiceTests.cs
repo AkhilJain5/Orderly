@@ -83,4 +83,28 @@ public class AuthServiceTests
 
         await act.Should().ThrowAsync<UnauthorizedException>().WithMessage("Invalid email or password.");
     }
+
+    [Fact]
+    public async Task ChangePasswordAsync_WithCorrectCurrentPassword_StoresNewHash()
+    {
+        var user = new User { Email = "a@b.c", PasswordHash = "hashed:Old@12345", Role = Roles.Customer };
+        _ctx.Users.Seed(user);
+
+        await _sut.ChangePasswordAsync(user.Id, new ChangePasswordRequest("Old@12345", "New@12345"));
+
+        user.PasswordHash.Should().Be("hashed:New@12345");
+        _ctx.VerifySaved(Times.Once());
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_WithWrongCurrentPassword_ThrowsBusinessRuleException()
+    {
+        var user = new User { Email = "a@b.c", PasswordHash = "hashed:Old@12345", Role = Roles.Customer };
+        _ctx.Users.Seed(user);
+
+        var act = () => _sut.ChangePasswordAsync(user.Id, new ChangePasswordRequest("Wrong@12345", "New@12345"));
+
+        await act.Should().ThrowAsync<BusinessRuleException>();
+        user.PasswordHash.Should().Be("hashed:Old@12345");
+    }
 }

@@ -6,7 +6,7 @@ export function renderLogin(root, { onSignedIn }) {
   let mode = 'signin';
   const formHost = h('div');
 
-  const tabs = h('div', { class: 'tabs', role: 'tablist' },
+  const tabs = h('div', { class: 'segmented auth-tabs', role: 'tablist' },
     tab('signin', 'Sign in'),
     tab('register', 'Create account'));
 
@@ -26,7 +26,7 @@ export function renderLogin(root, { onSignedIn }) {
   async function submit(form, button, call) {
     clearFormErrors(form);
     try {
-      const auth = await busy(button, 'Please wait…', call);
+      const auth = await busy(button, 'Please wait', call);
       session.set(auth);
       onSignedIn();
     } catch (err) {
@@ -35,7 +35,7 @@ export function renderLogin(root, { onSignedIn }) {
   }
 
   function signInForm() {
-    const button = h('button', { class: 'btn primary', type: 'submit' }, 'Sign in');
+    const button = h('button', { class: 'btn primary block', type: 'submit' }, 'Sign in');
     const form = h('form', { class: 'auth-form', novalidate: true },
       field('Email', input('email', { type: 'email', autocomplete: 'username', required: true })),
       field('Password', input('password', { type: 'password', autocomplete: 'current-password', required: true })),
@@ -49,7 +49,7 @@ export function renderLogin(root, { onSignedIn }) {
   }
 
   function registerForm() {
-    const button = h('button', { class: 'btn primary', type: 'submit' }, 'Create account');
+    const button = h('button', { class: 'btn primary block', type: 'submit' }, 'Create account');
     const form = h('form', { class: 'auth-form', novalidate: true },
       h('div', { class: 'form-grid' },
         field('First name', input('firstName', { autocomplete: 'given-name', required: true })),
@@ -73,13 +73,16 @@ export function renderLogin(root, { onSignedIn }) {
 
   clear(root, h('div', { class: 'auth' },
     h('section', { class: 'auth-side' },
-      h('div', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), 'Order Management'),
-      h('div', {},
+      h('div', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), 'Orderly'),
+      h('div', { class: 'auth-pitch' },
         h('h1', {}, 'Every order, from placed to delivered.'),
-        h('p', {}, 'Customers browse products and place orders. Administrators confirm, ship and deliver them, and keep stock and customer records up to date.')),
-      statusTrack('Shipped', { meta: { Pending: 'Stock reserved', Confirmed: 'Accepted', Shipped: 'On the way', Delivered: 'Received' } })),
+        h('p', {}, 'Customers browse the catalogue and place orders. Your team confirms, ships and tracks them, with stock kept right at every step.')),
+      h('div', { class: 'auth-route' },
+        statusTrack('Shipped', { meta: { Pending: 'Stock reserved', Confirmed: 'Accepted', Shipped: 'On the way', Delivered: 'Received' } }))),
     h('section', { class: 'auth-main' },
-      h('div', { style: 'max-width:420px;width:100%;margin:0 auto' }, tabs, formHost))));
+      h('div', { class: 'auth-card' },
+        h('p', { class: 'muted' }, 'Sign in to manage orders, or create a customer account to start shopping.'),
+        tabs, formHost))));
 
   update();
 }

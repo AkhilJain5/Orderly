@@ -1,11 +1,18 @@
 using System.Reflection;
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using OrderManagement.API.Controllers;
 using OrderManagement.API.Filters;
 using OrderManagement.API.Middleware;
+using OrderManagement.API.Realtime;
 using OrderManagement.API.Services;
 using OrderManagement.Application;
 using OrderManagement.Application.Common.Interfaces;
@@ -21,6 +28,49 @@ builder.Services.AddInfrastructure(builder.Configuration);
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
+
+// Live order updates: one in-process broadcaster shared by the order service and the event stream.
+builder.Services.AddSingleton<OrderEventBroadcaster>();
+builder.Services.AddSingleton<IOrderEventPublisher>(sp => sp.GetRequiredService<OrderEventBroadcaster>());
+
+// ---------- Rate limiting (built into ASP.NET Core) ----------
+// Sign-in, registration and password changes are limited per client IP to slow down credential stuffing.
+var authPermitLimit = builder.Configuration.GetValue("RateLimiting:AuthPermitsPerMinute", 10);
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(AuthController.RateLimitPolicy, http =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = authPermitLimit,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+    options.OnRejected = async (context, ct) =>
+    {
+        var seconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+            ? (int)Math.Ceiling(retryAfter.TotalSeconds)
+            : 60;
+        context.HttpContext.Response.Headers.RetryAfter = seconds.ToString();
+        await context.HttpContext.Response.WriteAsJsonAsync(new ProblemDetails
+        {
+            Status = StatusCodes.Status429TooManyRequests,
+            Title = "Too many requests",
+            Detail = $"Too many attempts. Try again in {seconds} seconds.",
+            Instance = context.HttpContext.Request.Path
+        }, options: null, contentType: "application/problem+json", cancellationToken: ct);
+    };
+});
+
+// ---------- Response compression ----------
+builder.Services.AddResponseCompression(options =>
+{
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(new[] { "application/problem+json", "text/csv" });
+});
 
 builder.Services
     .AddControllers(options => options.Filters.Add<ValidationFilter>())
@@ -87,12 +137,18 @@ builder.Services.AddSwaggerGen(options =>
 var app = builder.Build();
 
 // ---------- HTTP pipeline ----------
+app.UseResponseCompression();
+app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 // Web UI: serves wwwroot/index.html at "/" plus its CSS and JavaScript.
 // The UI uses hash routes (#/orders), so no server-side fallback route is needed.
+// There's no build step to fingerprint file names, so browsers revalidate (ETag) on every load.
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache"
+});
 
 if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))
 {
@@ -100,11 +156,18 @@ if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger
     app.UseSwaggerUI(options => options.DocumentTitle = "Order Management API");
 }
 
+app.UseRouting();
+app.UseRateLimiter(); // after UseRouting so per-endpoint [EnableRateLimiting] policies apply
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+
+// /health: everything (API + database). /health/live: the process is up (no dependencies), for liveness probes.
+// /health/ready: the database is reachable, for readiness probes and load balancers.
 app.MapHealthChecks("/health");
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Name == "database" });
 
 await app.Services.InitialiseDatabaseAsync();
 

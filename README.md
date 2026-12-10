@@ -1,4 +1,4 @@
-# Order Management System – RESTful Web API
+# Orderly – Order Management API and web app
 
 A production-style **ASP.NET Core 8 Web API** for managing products, customers and orders. It is built with **Clean Architecture**, **Entity Framework Core + SQL Server**, **JWT authentication with role-based authorization**, **FluentValidation**, **Swagger**, **xUnit/Moq unit tests**, **Docker**, and an **Azure DevOps CI/CD pipeline** that deploys to **Azure App Service**.
 
@@ -17,8 +17,16 @@ A production-style **ASP.NET Core 8 Web API** for managing products, customers a
 - **Data integrity:** a `RowVersion` concurrency token on products prevents two simultaneous orders from overselling stock.
 - **Consistent errors:** global exception-handling middleware returns RFC 7807 `ProblemDetails` (400, 401, 403, 404, 409, 422, 500).
 - **Validation:** FluentValidation for every request body and query object, applied automatically by an action filter.
+- **Order timeline:** every status change is stored with who made it, when, and an optional note. Orders also keep a shipping address snapshot, a customer note and a tracking number.
+- **Live updates:** a server-sent event stream (`GET /api/events`) pushes new orders and status changes to the UI as they happen. Admins get every order; customers only their own.
+- **Safe retries:** `POST /api/orders` accepts an `Idempotency-Key` header, so a double click or a retried request can't place the same order twice.
+- **Analytics:** one call (`GET /api/analytics/summary`) returns revenue, orders, average order value and new customers with the previous period for comparison, daily revenue, orders by status, best sellers and low stock.
+- **Catalogue:** product categories with counts, category and low-stock filters, sort by stock.
+- **CSV export:** `GET /api/orders/export` with the same filters as the list. Cells that a spreadsheet would run as formulas are neutralised.
+- **Accounts:** change password (`POST /api/auth/change-password`).
+- **Hardening:** built-in ASP.NET Core rate limiting on sign-in, registration and password changes (429 with `Retry-After`), security headers, Brotli/Gzip response compression.
 - **Web UI:** a built-in browser app (served from `wwwroot`) for admins and customers; see [Web UI](#web-ui).
-- **Ops:** `/health` endpoint (includes a database check), Dockerfile, docker-compose with SQL Server, Azure DevOps YAML pipeline.
+- **Ops:** `/health`, `/health/live` (liveness) and `/health/ready` (database) endpoints, Dockerfile, docker-compose with SQL Server, Azure DevOps YAML pipeline. Optional demo data (`Seed:DemoData`, on in Development) adds customers and a month of orders so the dashboard has something to show.
 
 ## Tech stack
 
@@ -85,7 +93,9 @@ dotnet ef migrations add InitialCreate \
   -- --environment Development
 ```
 
-The app applies migrations automatically on startup and seeds an admin user and sample products.
+The app applies migrations automatically on startup and seeds an admin user and sample products. In Development it also seeds demo customers (password `Customer@123`) and about 50 orders from the last 30 days.
+
+> **Upgrading an existing database:** this version adds the `OrderStatusChanges` table and new columns on `Orders` (`ShippingAddress`, `Notes`, `TrackingNumber`, `IdempotencyKey`) and `Products` (`Category`). If your database was created before this version without migrations (through `EnsureCreated`), drop it once (`docker compose down -v`, or delete the LocalDB database) so it is recreated. If you use migrations, add one: `dotnet ef migrations add OrderTimelineAndCategories --project src/OrderManagement.Infrastructure --startup-project src/OrderManagement.API --output-dir Persistence/Migrations`.
 
 ### 2a. Run with Visual Studio / `dotnet run` (Windows + LocalDB)
 
@@ -110,23 +120,34 @@ Open http://localhost:8080 for the web UI, or http://localhost:8080/swagger for 
 
 ### Web UI
 
-Open the root URL (http://localhost:5080 or http://localhost:8080 with Docker) and sign in. The UI is plain HTML, CSS and JavaScript in `src/OrderManagement.API/wwwroot`, served by the API itself (`UseDefaultFiles` + `UseStaticFiles` in `Program.cs`), so there is no Node, build step or CORS setup. It uses hash routes (`#/orders`), so no server fallback route is needed.
+Open the root URL (http://localhost:5080 or http://localhost:8080 with Docker) and sign in. The UI is plain HTML, CSS and JavaScript modules in `src/OrderManagement.API/wwwroot`, served by the API itself (`UseDefaultFiles` + `UseStaticFiles` in `Program.cs`), so there is no Node, build step or CORS setup. It uses hash routes (`#/orders`), so no server fallback route is needed.
 
 | Signed in as | Screens |
 |---|---|
-| Admin | **Overview** (orders per status, pending orders to confirm, low stock), **Orders** (filter, open an order, move it to the next status or cancel it), **New order** (order for a customer), **Products** (add, edit, hide, delete), **Customers** (add, edit, delete, see their orders) |
-| Customer | **Shop** (browse products, cart kept in the browser), **My orders** (view, cancel pending orders), **Profile** |
+| Admin | **Overview** (order pipeline, revenue / orders / average order / new customers against the previous period, daily revenue chart, best sellers, orders to confirm, low stock), **Orders** (status tabs with counts, search, date filters, CSV export, order drawer with timeline, ship with tracking number, cancel with reason), **New order**, **Products** (category chips, low-stock filter), **Customers**, **Account** (password, theme) |
+| Customer | **Shop** (product grid by category, cart kept in the browser, delivery address and note at checkout), **My orders** (timeline and tracking, cancel pending orders), **Profile** (details, password, theme) |
+
+Across the app:
+
+- **Command palette:** press <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>K</kbd> or <kbd>/</kbd> to jump to a screen, run an action, or search orders, products and customers.
+- **Live updates:** new orders (admins) and status changes (customers) appear as toasts with an Open button, and the open screen refreshes itself. The dot in the top bar shows the connection state.
+- **Light and dark themes**, following the system by default.
+- **Responsive:** on phones the side rail becomes a bottom tab bar, and order details open full screen.
+- **Accessible:** keyboard focus is always visible, the chart can be read with arrow keys and has a table for screen readers, and motion is reduced when the system asks for it.
 
 ```
 wwwroot/
 ├── index.html
-├── css/app.css            # design tokens, light and dark mode, responsive layout
+├── css/app.css            # design tokens (light/dark), shell, route, tables, sheets, palette, charts
 └── js/
-    ├── app.js             # side rail and hash router; screens per role
-    ├── api.js             # fetch wrapper; turns ProblemDetails into ApiError
+    ├── app.js             # shell (rail, top bar), hash router, live toasts, shortcuts
+    ├── api.js             # fetch wrapper; ProblemDetails → ApiError; file download; event stream
+    ├── live.js            # server-sent events over fetch, with reconnect
+    ├── palette.js         # command palette
+    ├── theme.js           # light / dark / system
     ├── session.js         # stores the JWT and reads role / customer_id claims
     ├── cart.js            # customer cart (localStorage)
-    ├── ui.js              # DOM helpers, dialogs, toasts, form errors, status track
+    ├── ui.js              # DOM helpers, icons, sheets and drawers, toasts, forms, route, timeline, charts
     └── pages/             # login, overview, orders, order-builder, products, customers, profile
 ```
 
@@ -146,7 +167,9 @@ You can also use `src/OrderManagement.API/OrderManagement.API.http` in Visual St
 |---|---|---|---|
 | POST | `/api/auth/register` | Public | Register a customer and get a JWT |
 | POST | `/api/auth/login` | Public | Log in and get a JWT |
+| POST | `/api/auth/change-password` | Authenticated | Change the signed-in user's password |
 | GET | `/api/products` | Public | Search, filter, sort and page products |
+| GET | `/api/products/categories` | Public | Categories with product counts |
 | GET | `/api/products/{id}` | Public | Get a product |
 | POST | `/api/products` | Admin | Create a product |
 | PUT | `/api/products/{id}` | Admin | Update a product |
@@ -158,11 +181,17 @@ You can also use `src/OrderManagement.API/OrderManagement.API.http` in Visual St
 | PUT | `/api/customers/{id}` | Admin / owner | Update a customer |
 | DELETE | `/api/customers/{id}` | Admin | Delete a customer without orders |
 | GET | `/api/orders` | Authenticated | Admin: all orders. Customer: own orders. Filter by status/date |
-| GET | `/api/orders/{id}` | Admin / owner | Get an order with items |
-| POST | `/api/orders` | Authenticated | Place an order |
-| PATCH | `/api/orders/{id}/status` | Admin | Change order status |
-| POST | `/api/orders/{id}/cancel` | Admin / owner | Cancel an order and restock items |
+| GET | `/api/orders/stats` | Authenticated | Order counts per status for the same filters |
+| GET | `/api/orders/export` | Authenticated | Orders as CSV (up to 5,000 rows) |
+| GET | `/api/orders/{id}` | Admin / owner | Get an order with items and its timeline |
+| POST | `/api/orders` | Authenticated | Place an order (optional `Idempotency-Key` header, notes, shipping address) |
+| PATCH | `/api/orders/{id}/status` | Admin | Change order status, with an optional note and tracking number |
+| POST | `/api/orders/{id}/cancel` | Admin / owner | Cancel an order (optional reason) and restock items |
+| GET | `/api/analytics/summary?days=30` | Admin | Dashboard figures, series, best sellers, low stock |
+| GET | `/api/events` | Authenticated | Server-sent event stream of order changes |
 | GET | `/health` | Public | Health check (API + database) |
+| GET | `/health/live` | Public | Liveness probe (process only) |
+| GET | `/health/ready` | Public | Readiness probe (database) |
 
 **Example error (422):**
 
@@ -182,7 +211,7 @@ You can also use `src/OrderManagement.API/OrderManagement.API.http` in Visual St
 dotnet test
 ```
 
-The tests cover order placement, stock handling, status transitions, ownership rules, product search/paging, registration and login, validators, and password hashing. Services are tested against in-memory fake repositories, with Moq used for the Unit of Work, current user, token service and password hasher.
+The tests cover order placement, stock handling, status transitions, the order timeline, tracking numbers, idempotent retries, live events, status counts, CSV export (including formula neutralisation), ownership rules, product search/paging/categories/low stock, registration, login and password changes, validators, and password hashing. Services are tested against in-memory fake repositories, with Moq used for the Unit of Work, current user, token service and password hasher.
 
 ## Deploying to Azure
 
@@ -202,3 +231,6 @@ The tests cover order placement, stock handling, status transitions, ownership r
 - **404 instead of 403 for other customers' orders:** this avoids revealing which order IDs exist.
 - **Soft delete for products used in orders:** order history stays intact.
 - **Same error for unknown email and wrong password:** this prevents user enumeration.
+- **Idempotency key stored on the order:** a unique index on (customer, key) means a retry returns the first order instead of reserving stock twice.
+- **Events published after `SaveChanges`:** clients are only told about changes that were committed. The broadcaster is in-process; with several API instances, put a backplane (Redis, Azure SignalR) behind `IOrderEventPublisher`.
+- **Analytics in Infrastructure:** aggregate queries run in the database through `AppDbContext`, behind `IAnalyticsService`, instead of paging through orders in the UI.

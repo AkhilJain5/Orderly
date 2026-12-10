@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import {
-  h, clear, fmt, pager, emptyState, loadingState, openSheet, confirmSheet,
+  h, clear, fmt, pager, emptyState, skeletonRows, openSheet, confirmSheet, avatar, icon,
   toast, toastError, busy, field, input, formValues, showFormErrors, debounce
 } from '../ui.js';
 
@@ -20,12 +20,12 @@ export function renderCustomers(root, params, ctx) {
       h('div', {},
         h('h1', {}, 'Customers'),
         h('p', {}, 'Customers who register sign in themselves. Customers you add here are for orders taken by phone or in person.')),
-      h('button', { class: 'btn primary', type: 'button', onclick: () => openCustomerForm(null, { onSaved: load }) }, 'Add customer')),
-    h('div', { class: 'toolbar' }, h('label', { class: 'field grow' }, h('span', {}, 'Search'), search)),
+      h('button', { class: 'btn primary', type: 'button', onclick: () => openCustomerForm(null, { onSaved: load }) }, icon('plus', { size: 16 }), 'Add customer')),
+    h('div', { class: 'toolbar' }, h('label', { class: 'field grow' }, h('span', { class: 'field-label' }, 'Search'), search)),
     tableHost);
 
   async function load() {
-    clear(tableHost, loadingState());
+    clear(tableHost, skeletonRows(8, 5));
     try {
       draw(await api.get('/api/customers', state));
     } catch (err) {
@@ -37,7 +37,7 @@ export function renderCustomers(root, params, ctx) {
     if (result.totalCount === 0) {
       clear(tableHost, h('div', { class: 'table-wrap' }, emptyState(
         state.search ? `No customers match “${state.search}”.` : 'No customers yet.',
-        h('button', { class: 'btn primary', type: 'button', onclick: () => openCustomerForm(null, { onSaved: load }) }, 'Add customer'))));
+        h('button', { class: 'btn primary', type: 'button', onclick: () => openCustomerForm(null, { onSaved: load }) }, 'Add customer'), 'customers')));
       return;
     }
 
@@ -51,7 +51,8 @@ export function renderCustomers(root, params, ctx) {
             h('th', {}, 'Customer since'),
             h('th', {}, h('span', { class: 'sr-only' }, 'Actions')))),
           h('tbody', {}, result.items.map(c => h('tr', {},
-            h('td', {}, h('strong', {}, fullName(c)), c.address ? h('span', { class: 'sub' }, c.address) : null),
+            h('td', {}, h('div', { class: 'with-tile' }, avatar(fullName(c), 34),
+              h('div', {}, h('strong', {}, fullName(c)), c.address ? h('span', { class: 'sub' }, c.address) : null))),
             h('td', {}, c.email),
             h('td', { class: 'num' }, c.phone ?? h('span', { class: 'muted' }, '—')),
             h('td', {}, fmt.date(c.createdAt)),
@@ -121,7 +122,7 @@ export function openCustomerForm(customer, { onSaved } = {}) {
     const body = { firstName: v.firstName ?? '', lastName: v.lastName ?? '', phone: v.phone, address: v.address };
     if (!editing) body.email = v.email ?? '';
     try {
-      const saved = await busy(save, 'Saving…', () =>
+      const saved = await busy(save, 'Saving', () =>
         editing ? api.put(`/api/customers/${customer.id}`, body) : api.post('/api/customers', body));
       toast(editing ? `${fullName(saved)} saved.` : `${fullName(saved)} added.`);
       sheet.close();
