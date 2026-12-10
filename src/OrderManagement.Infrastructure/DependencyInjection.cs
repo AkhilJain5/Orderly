@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OrderManagement.Application.Common.Interfaces;
+using OrderManagement.Application.Services;
+using OrderManagement.Infrastructure.Analytics;
 using OrderManagement.Infrastructure.Persistence;
 using OrderManagement.Infrastructure.Security;
 
@@ -22,6 +24,7 @@ public static class DependencyInjection
             }));
 
         services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IAnalyticsService, AnalyticsService>();
 
         services.Configure<JwtSettings>(configuration.GetSection(JwtSettings.SectionName));
         services.AddSingleton<ITokenService, TokenService>();

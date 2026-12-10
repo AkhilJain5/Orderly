@@ -15,6 +15,7 @@ public class CreateProductRequestValidator : AbstractValidator<CreateProductRequ
             .Matches("^[A-Za-z0-9-]+$").WithMessage("SKU can only contain letters, digits and hyphens.");
         RuleFor(x => x.Price).GreaterThan(0m).LessThanOrEqualTo(1_000_000m);
         RuleFor(x => x.StockQuantity).GreaterThanOrEqualTo(0);
+        RuleFor(x => x.Category).MaximumLength(60);
     }
 }
 
@@ -26,6 +27,7 @@ public class UpdateProductRequestValidator : AbstractValidator<UpdateProductRequ
         RuleFor(x => x.Description).MaximumLength(1000);
         RuleFor(x => x.Price).GreaterThan(0m).LessThanOrEqualTo(1_000_000m);
         RuleFor(x => x.StockQuantity).GreaterThanOrEqualTo(0);
+        RuleFor(x => x.Category).MaximumLength(60);
     }
 }
 
@@ -40,7 +42,9 @@ public class ProductQueryValidator : AbstractValidator<ProductQuery>
             .When(x => x.MinPrice.HasValue && x.MaxPrice.HasValue)
             .WithMessage("MaxPrice must be greater than or equal to MinPrice.");
         RuleFor(x => x.SortBy)
-            .Must(s => s is null || new[] { "name", "price", "price_desc", "newest" }.Contains(s.ToLower()))
-            .WithMessage("SortBy must be one of: name, price, price_desc, newest.");
+            .Must(s => s is null || new[] { "name", "price", "price_desc", "stock", "newest" }.Contains(s.ToLower()))
+            .WithMessage("SortBy must be one of: name, price, price_desc, stock, newest.");
+        RuleFor(x => x.Category).MaximumLength(60);
+        RuleFor(x => x.LowStockThreshold).InclusiveBetween(0, 10_000);
     }
 }

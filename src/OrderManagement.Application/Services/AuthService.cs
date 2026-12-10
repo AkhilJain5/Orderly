@@ -66,4 +66,18 @@ public class AuthService : IAuthService
         var (token, expiresAt) = _tokenService.CreateToken(user, customer?.Id);
         return new AuthResponse(token, expiresAt, user.Email, user.Role);
     }
+
+    public async Task ChangePasswordAsync(int userId, ChangePasswordRequest request, CancellationToken ct = default)
+    {
+        var user = await _uow.Users.GetByIdAsync(userId, ct)
+                   ?? throw new UnauthorizedException("Your session is no longer valid. Sign in again.");
+
+        if (!_passwordHasher.Verify(request.CurrentPassword, user.PasswordHash))
+            throw new BusinessRuleException("The current password is incorrect.");
+
+        user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
+        user.UpdatedAt = DateTime.UtcNow;
+        _uow.Users.Update(user);
+        await _uow.SaveChangesAsync(ct);
+    }
 }

@@ -23,6 +23,13 @@ public class ProductsController : ControllerBase
     public async Task<ActionResult<PagedResult<ProductDto>>> GetAll([FromQuery] ProductQuery query, CancellationToken ct) =>
         Ok(await _productService.GetPagedAsync(query, ct));
 
+    /// <summary>Lists product categories with the number of products in each.</summary>
+    [HttpGet("categories")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(IReadOnlyList<CategoryDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<CategoryDto>>> Categories(CancellationToken ct) =>
+        Ok(await _productService.GetCategoriesAsync(ct));
+
     /// <summary>Gets a single product.</summary>
     [HttpGet("{id:int}")]
     [AllowAnonymous]

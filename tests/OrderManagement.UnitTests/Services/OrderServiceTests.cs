@@ -22,7 +22,7 @@ public class OrderServiceTests
             TestData.Product(2, "Keyboard", price: 1500m, stock: 5),
             TestData.Product(3, "Old Cable", price: 100m, stock: 50, isActive: false));
 
-        _sut = new OrderService(_ctx.UnitOfWork.Object, _ctx.CurrentUser.Object);
+        _sut = new OrderService(_ctx.UnitOfWork.Object, _ctx.CurrentUser.Object, _ctx.Events.Object);
     }
 
     private static CreateOrderRequest Request(params (int productId, int qty)[] items) =>
@@ -241,5 +241,150 @@ public class OrderServiceTests
 
         result.TotalCount.Should().Be(2);
         result.Items.Should().OnlyContain(o => o.Status == nameof(OrderStatus.Pending));
+    }
+
+    // ---------- Timeline, notes, tracking ----------
+
+    [Fact]
+    public async Task CreateAsync_RecordsPlacedEntry_CopiesCustomerAddress_AndKeepsNotes()
+    {
+        _ctx.Customers.Items.Single(c => c.Id == 1).Address = "12 MG Road, Indore";
+        _ctx.AsCustomer(1);
+
+        var result = await _sut.CreateAsync(new CreateOrderRequest(null, new() { new(1, 1) }, Notes: "  Leave at the door  "));
+
+        result.Notes.Should().Be("Leave at the door");
+        result.ShippingAddress.Should().Be("12 MG Road, Indore");
+        result.History.Should().ContainSingle();
+        result.History![0].FromStatus.Should().BeNull();
+        result.History[0].ToStatus.Should().Be(nameof(OrderStatus.Pending));
+        result.History[0].ChangedBy.Should().Be("customer1@example.com");
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_WithNoteAndTracking_AddsTimelineEntry_AndStoresTrackingNumber()
+    {
+        _ctx.AsAdmin();
+        var order = SeedOrder(customerId: 1, OrderStatus.Confirmed);
+
+        var result = await _sut.UpdateStatusAsync(order.Id,
+            new UpdateOrderStatusRequest(OrderStatus.Shipped, "Sent with BlueDart", "BD123456"));
+
+        result.TrackingNumber.Should().Be("BD123456");
+        var last = result.History!.Last();
+        last.FromStatus.Should().Be(nameof(OrderStatus.Confirmed));
+        last.ToStatus.Should().Be(nameof(OrderStatus.Shipped));
+        last.Note.Should().Be("Sent with BlueDart");
+        last.ChangedBy.Should().Be("admin@test.local");
+    }
+
+    [Fact]
+    public async Task CancelAsync_WithReason_RecordsReasonOnTimeline()
+    {
+        _ctx.AsCustomer(1);
+        var order = SeedOrder(customerId: 1, OrderStatus.Pending);
+
+        var result = await _sut.CancelAsync(order.Id, "Ordered the wrong size");
+
+        result.History!.Last().Note.Should().Be("Ordered the wrong size");
+        result.History.Last().ToStatus.Should().Be(nameof(OrderStatus.Cancelled));
+    }
+
+    // ---------- Live events ----------
+
+    [Fact]
+    public async Task CreateAsync_PublishesOrderCreatedEvent()
+    {
+        _ctx.AsCustomer(1);
+
+        var result = await _sut.CreateAsync(Request((1, 1)));
+
+        _ctx.Events.Verify(e => e.Publish(It.Is<OrderEvent>(ev =>
+            ev.Type == OrderEventTypes.Created && ev.OrderNumber == result.OrderNumber && ev.CustomerId == 1)), Times.Once());
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_InvalidTransition_PublishesNothing()
+    {
+        _ctx.AsAdmin();
+        var order = SeedOrder(customerId: 1, OrderStatus.Delivered);
+
+        var act = () => _sut.UpdateStatusAsync(order.Id, OrderStatus.Shipped);
+
+        await act.Should().ThrowAsync<BusinessRuleException>();
+        _ctx.Events.Verify(e => e.Publish(It.IsAny<OrderEvent>()), Times.Never());
+    }
+
+    // ---------- Idempotency ----------
+
+    [Fact]
+    public async Task CreateAsync_SameIdempotencyKeyTwice_ReturnsOriginalOrder_AndReservesStockOnce()
+    {
+        _ctx.AsCustomer(1);
+
+        var first = await _sut.CreateAsync(Request((1, 2)), "checkout-abc");
+        var second = await _sut.CreateAsync(Request((1, 2)), "checkout-abc");
+
+        second.Id.Should().Be(first.Id);
+        _ctx.Orders.Items.Should().ContainSingle();
+        _ctx.Products.Items.Single(p => p.Id == 1).StockQuantity.Should().Be(8);
+    }
+
+    [Fact]
+    public async Task CreateAsync_SameKeyForDifferentCustomers_CreatesTwoOrders()
+    {
+        _ctx.AsCustomer(1);
+        await _sut.CreateAsync(Request((1, 1)), "same-key");
+        _ctx.AsCustomer(2);
+        await _sut.CreateAsync(Request((1, 1)), "same-key");
+
+        _ctx.Orders.Items.Should().HaveCount(2);
+    }
+
+    // ---------- Search, counts, export ----------
+
+    [Fact]
+    public async Task GetPagedAsync_AsAdmin_SearchesByCustomerName()
+    {
+        SeedOrder(customerId: 1, OrderStatus.Pending);
+        SeedOrder(customerId: 2, OrderStatus.Pending);
+        _ctx.AsAdmin();
+
+        var result = await _sut.GetPagedAsync(new OrderQuery { Search = "priya" });
+
+        result.Items.Should().ContainSingle().Which.CustomerId.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetStatusCountsAsync_AsCustomer_CountsOnlyOwnOrders_ForEveryStatus()
+    {
+        SeedOrder(customerId: 1, OrderStatus.Pending);
+        SeedOrder(customerId: 1, OrderStatus.Pending);
+        SeedOrder(customerId: 1, OrderStatus.Delivered);
+        SeedOrder(customerId: 2, OrderStatus.Pending);
+        _ctx.AsCustomer(1);
+
+        var result = await _sut.GetStatusCountsAsync(new OrderQuery { Status = OrderStatus.Delivered });
+
+        result.All.Should().Be(3);
+        result.ByStatus[nameof(OrderStatus.Pending)].Should().Be(2);
+        result.ByStatus[nameof(OrderStatus.Delivered)].Should().Be(1);
+        result.ByStatus[nameof(OrderStatus.Shipped)].Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ExportCsvAsync_WritesHeaderAndRows_AndNeutralisesFormulas()
+    {
+        _ctx.AsAdmin();
+        var order = SeedOrder(customerId: 1, OrderStatus.Pending);
+        order.Notes = "=HYPERLINK(\"http://evil\")";
+
+        var csv = await _sut.ExportCsvAsync(new OrderQuery());
+
+        var lines = csv.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        lines[0].Should().StartWith("OrderNumber,OrderDateUtc,Customer,Status");
+        lines.Should().HaveCount(2);
+        lines[1].Should().Contain(order.OrderNumber).And.Contain("Rahul Sharma");
+        lines[1].Should().Contain("\"'=HYPERLINK(\"\"http://evil\"\")\"");
     }
 }

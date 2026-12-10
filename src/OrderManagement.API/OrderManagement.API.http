@@ -46,3 +46,55 @@ Content-Type: application/json
 {
   "status": "Confirmed"
 }
+
+### Dashboard summary (admin)
+GET {{baseUrl}}/api/analytics/summary?days=30
+Authorization: Bearer {{token}}
+
+### Order counts per status
+GET {{baseUrl}}/api/orders/stats
+Authorization: Bearer {{token}}
+
+### Place an order safely (retrying with the same key returns the same order)
+POST {{baseUrl}}/api/orders
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Idempotency-Key: checkout-7f3c2a
+
+{
+  "items": [ { "productId": 1, "quantity": 2 } ],
+  "notes": "Please call before delivery"
+}
+
+### Ship an order with a tracking number (admin)
+PATCH {{baseUrl}}/api/orders/1/status
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "status": "Shipped",
+  "trackingNumber": "DLV482913377",
+  "note": "Sent with Delhivery"
+}
+
+### Export orders as CSV
+GET {{baseUrl}}/api/orders/export?status=Delivered
+Authorization: Bearer {{token}}
+
+### Product categories
+GET {{baseUrl}}/api/products/categories
+
+### Live order events (server-sent events; keep the request open)
+GET {{baseUrl}}/api/events
+Authorization: Bearer {{token}}
+Accept: text/event-stream
+
+### Change password
+POST {{baseUrl}}/api/auth/change-password
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "currentPassword": "Customer@123",
+  "newPassword": "Customer@456"
+}

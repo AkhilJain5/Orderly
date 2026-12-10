@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using OrderManagement.Application.Common.Interfaces;
 using OrderManagement.Domain.Entities;
+using OrderManagement.Domain.Enums;
 
 namespace OrderManagement.Infrastructure.Persistence.Repositories;
 
@@ -13,6 +14,8 @@ public class OrderRepository : Repository<Order>, IOrderRepository
         Set.Include(o => o.Customer)
            .Include(o => o.Items)
                .ThenInclude(i => i.Product)
+           .Include(o => o.History)
+           .AsSplitQuery()
            .FirstOrDefaultAsync(o => o.Id == id, ct);
 
     public async Task<(IReadOnlyList<Order> Items, int TotalCount)> GetPagedWithDetailsAsync(
@@ -35,5 +38,18 @@ public class OrderRepository : Repository<Order>, IOrderRepository
             .ToListAsync(ct);
 
         return (items, total);
+    }
+
+    public async Task<IReadOnlyDictionary<OrderStatus, int>> CountByStatusAsync(
+        Expression<Func<Order, bool>> predicate,
+        CancellationToken ct = default)
+    {
+        var rows = await Set.AsNoTracking()
+            .Where(predicate)
+            .GroupBy(o => o.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+
+        return rows.ToDictionary(r => r.Status, r => r.Count);
     }
 }

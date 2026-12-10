@@ -10,21 +10,27 @@ public record ProductDto(
     decimal Price,
     int StockQuantity,
     bool IsActive,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string? Category = null);
 
 public record CreateProductRequest(
     string Name,
     string? Description,
     string Sku,
     decimal Price,
-    int StockQuantity);
+    int StockQuantity,
+    string? Category = null);
 
 public record UpdateProductRequest(
     string Name,
     string? Description,
     decimal Price,
     int StockQuantity,
-    bool IsActive);
+    bool IsActive,
+    string? Category = null);
+
+/// <summary>A category and how many products are in it.</summary>
+public record CategoryDto(string Name, int ProductCount);
 
 public class ProductQuery : PagingQuery
 {
@@ -34,6 +40,13 @@ public class ProductQuery : PagingQuery
     public decimal? MaxPrice { get; set; }
     public bool InStockOnly { get; set; }
 
-    /// <summary>name | price | price_desc | newest (default)</summary>
+    /// <summary>Exact category name (case-insensitive).</summary>
+    public string? Category { get; set; }
+
+    /// <summary>Only products at or below <see cref="LowStockThreshold"/> units.</summary>
+    public bool LowStockOnly { get; set; }
+    public int LowStockThreshold { get; set; } = 10;
+
+    /// <summary>name | price | price_desc | stock | newest (default)</summary>
     public string? SortBy { get; set; }
 }

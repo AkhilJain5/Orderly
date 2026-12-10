@@ -115,4 +115,43 @@ public class ProductServiceTests
         result.TotalPages.Should().Be(2);
         result.Items.Should().ContainSingle().Which.Name.Should().Be("Travel Mouse");
     }
+
+    [Fact]
+    public async Task GetPagedAsync_FiltersByCategory_CaseInsensitive()
+    {
+        _ctx.AsCustomer(1);
+        var mouse = TestData.Product(1, "Mouse"); mouse.Category = "Accessories";
+        var monitor = TestData.Product(2, "Monitor"); monitor.Category = "Displays";
+        _ctx.Products.Seed(mouse, monitor);
+
+        var result = await _sut.GetPagedAsync(new ProductQuery { Category = "accessories" });
+
+        result.Items.Should().ContainSingle().Which.Name.Should().Be("Mouse");
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_LowStockOnly_ReturnsProductsAtOrBelowThreshold()
+    {
+        _ctx.AsAdmin();
+        _ctx.Products.Seed(TestData.Product(1, "A", stock: 3), TestData.Product(2, "B", stock: 10), TestData.Product(3, "C", stock: 11));
+
+        var result = await _sut.GetPagedAsync(new ProductQuery { LowStockOnly = true, LowStockThreshold = 10, SortBy = "stock" });
+
+        result.Items.Select(p => p.Name).Should().Equal("A", "B");
+    }
+
+    [Fact]
+    public async Task GetCategoriesAsync_AsCustomer_CountsOnlyActiveProducts()
+    {
+        _ctx.AsCustomer(1);
+        var a = TestData.Product(1, "A"); a.Category = "Audio";
+        var b = TestData.Product(2, "B"); b.Category = "audio";
+        var c = TestData.Product(3, "C", isActive: false); c.Category = "Video";
+        _ctx.Products.Seed(a, b, c, TestData.Product(4, "No category"));
+
+        var result = await _sut.GetCategoriesAsync();
+
+        result.Should().ContainSingle();
+        result[0].ProductCount.Should().Be(2);
+    }
 }
