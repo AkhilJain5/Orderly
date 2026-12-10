@@ -15,7 +15,8 @@ public class Product : BaseEntity
     public bool IsActive { get; set; } = true;
 
     /// <summary>Concurrency token so two simultaneous orders cannot oversell the same stock.</summary>
-    public byte[]? RowVersion { get; set; }
+    /// <summary>Concurrency token. Mapped to PostgreSQL's built-in xmin column, so it needs no column of its own.</summary>
+    public uint RowVersion { get; set; }
 
     public bool HasStock(int quantity) => StockQuantity >= quantity;
 

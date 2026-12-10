@@ -16,6 +16,7 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(p => p.Sku).IsRequired().HasMaxLength(50);
         builder.Property(p => p.Category).HasMaxLength(60);
         builder.Property(p => p.Price).HasPrecision(18, 2);
+        // A uint row version maps to PostgreSQL's system column xmin, which changes on every update.
         builder.Property(p => p.RowVersion).IsRowVersion();
 
         builder.HasIndex(p => p.Sku).IsUnique();

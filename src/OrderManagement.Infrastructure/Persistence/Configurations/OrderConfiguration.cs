@@ -26,7 +26,7 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         // One order per customer and idempotency key; rows without a key are not constrained.
         builder.HasIndex(o => new { o.CustomerId, o.IdempotencyKey })
             .IsUnique()
-            .HasFilter("[IdempotencyKey] IS NOT NULL");
+            .HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
         builder.HasOne(o => o.Customer)
             .WithMany(c => c.Orders)
