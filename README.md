@@ -4,7 +4,7 @@ A production-style **ASP.NET Core 8 Web API** for managing products, customers a
 
 ![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4) ![EF Core](https://img.shields.io/badge/EF%20Core-8-blue) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-336791) ![Docker](https://img.shields.io/badge/Docker-ready-2496ED)
 
-> **Live demo:** _add your Azure App Service URL here_ · **Swagger:** `/swagger`
+> **Live demo:** https://do-orderly.vercel.app/
 
 ---
 
