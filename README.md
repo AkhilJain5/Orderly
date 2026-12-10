@@ -1,8 +1,8 @@
 # Orderly – Order Management API and web app
 
-A production-style **ASP.NET Core 8 Web API** for managing products, customers and orders. It is built with **Clean Architecture**, **Entity Framework Core + SQL Server**, **JWT authentication with role-based authorization**, **FluentValidation**, **Swagger**, **xUnit/Moq unit tests**, **Docker**, and an **Azure DevOps CI/CD pipeline** that deploys to **Azure App Service**.
+A production-style **ASP.NET Core 8 Web API** for managing products, customers and orders. It is built with **Clean Architecture**, **Entity Framework Core + PostgreSQL**, **JWT authentication with role-based authorization**, **FluentValidation**, **Swagger**, **xUnit/Moq unit tests**, **Docker**, and an **Azure DevOps CI/CD pipeline** that deploys to **Azure App Service**.
 
-![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4) ![EF Core](https://img.shields.io/badge/EF%20Core-8-blue) ![SQL Server](https://img.shields.io/badge/SQL%20Server-2022-red) ![Docker](https://img.shields.io/badge/Docker-ready-2496ED)
+![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4) ![EF Core](https://img.shields.io/badge/EF%20Core-8-blue) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-336791) ![Docker](https://img.shields.io/badge/Docker-ready-2496ED)
 
 > **Live demo:** _add your Azure App Service URL here_ · **Swagger:** `/swagger`
 
@@ -26,14 +26,14 @@ A production-style **ASP.NET Core 8 Web API** for managing products, customers a
 - **Accounts:** change password (`POST /api/auth/change-password`).
 - **Hardening:** built-in ASP.NET Core rate limiting on sign-in, registration and password changes (429 with `Retry-After`), security headers, Brotli/Gzip response compression.
 - **Web UI:** a built-in browser app (served from `wwwroot`) for admins and customers; see [Web UI](#web-ui).
-- **Ops:** `/health`, `/health/live` (liveness) and `/health/ready` (database) endpoints, Dockerfile, docker-compose with SQL Server, Azure DevOps YAML pipeline. Optional demo data (`Seed:DemoData`, on in Development) adds customers and a month of orders so the dashboard has something to show.
+- **Ops:** `/health`, `/health/live` (liveness) and `/health/ready` (database) endpoints, Dockerfile, docker-compose with PostgreSQL, Azure DevOps YAML pipeline. Optional demo data (`Seed:DemoData`, on in Development) adds customers and a month of orders so the dashboard has something to show.
 
 ## Tech stack
 
 | Area | Technology |
 |---|---|
 | Framework | .NET 8, ASP.NET Core Web API |
-| Data | Entity Framework Core 8, SQL Server, LINQ |
+| Data | Entity Framework Core 8, PostgreSQL (Npgsql), LINQ |
 | Architecture | Clean Architecture, Repository + Unit of Work, Dependency Injection |
 | Security | JWT Bearer authentication, role-based authorization, PBKDF2 hashing |
 | Validation | FluentValidation |
@@ -57,7 +57,7 @@ flowchart LR
     end
     Application --> Domain[OrderManagement.Domain<br/>Entities and business rules]
     Infrastructure[OrderManagement.Infrastructure<br/>EF Core, Repositories, JWT, Hashing] --> Application
-    Infrastructure --> DB[(SQL Server)]
+    Infrastructure --> DB[(PostgreSQL)]
 ```
 
 Dependencies point inward: **Domain** has no dependencies, **Application** depends only on Domain and defines interfaces, and **Infrastructure** implements those interfaces. **API** wires everything together with DI.
@@ -80,8 +80,8 @@ OrderManagement/
 
 ### Prerequisites
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- SQL Server: LocalDB (comes with Visual Studio on Windows) **or** Docker
-- EF Core CLI: `dotnet tool install --global dotnet-ef --version 8.0.8`
+- PostgreSQL: Docker (easiest), a local install, or a free hosted database such as [Neon](https://neon.com)
+- EF Core CLI: `dotnet tool install --global dotnet-ef --version 8.0.11`
 
 ### 1. Create the database migration (first time only)
 
@@ -95,20 +95,24 @@ dotnet ef migrations add InitialCreate \
 
 The app applies migrations automatically on startup and seeds an admin user and sample products. In Development it also seeds demo customers (password `Customer@123`) and about 50 orders from the last 30 days.
 
-> **Upgrading an existing database:** this version adds the `OrderStatusChanges` table and new columns on `Orders` (`ShippingAddress`, `Notes`, `TrackingNumber`, `IdempotencyKey`) and `Products` (`Category`). If your database was created before this version without migrations (through `EnsureCreated`), drop it once (`docker compose down -v`, or delete the LocalDB database) so it is recreated. If you use migrations, add one: `dotnet ef migrations add OrderTimelineAndCategories --project src/OrderManagement.Infrastructure --startup-project src/OrderManagement.API --output-dir Persistence/Migrations`.
+> **Upgrading an existing database:** this version adds the `OrderStatusChanges` table and new columns on `Orders` (`ShippingAddress`, `Notes`, `TrackingNumber`, `IdempotencyKey`) and `Products` (`Category`). If your database was created before this version without migrations (through `EnsureCreated`), drop it once (`docker compose down -v`) so it is recreated. If you use migrations, add one: `dotnet ef migrations add OrderTimelineAndCategories --project src/OrderManagement.Infrastructure --startup-project src/OrderManagement.API --output-dir Persistence/Migrations`.
 
-### 2a. Run with Visual Studio / `dotnet run` (Windows + LocalDB)
+### 2a. Run with Visual Studio / `dotnet run`
+
+Start just the database in Docker, then run the API:
 
 ```bash
+docker compose up -d db
 dotnet run --project src/OrderManagement.API
 ```
 
 Open http://localhost:5080 for the web UI, or http://localhost:5080/swagger for the API reference.
 
-> On macOS/Linux there is no LocalDB. Start just the database with `docker compose up -d sqlserver`, then set the connection string once:
-> ```bash
-> dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost,1433;Database=OrderManagementDb;User Id=sa;Password=OrderMgmt_Dev#2026;TrustServerCertificate=True" --project src/OrderManagement.API
-> ```
+The default connection string in `appsettings.json` points at that container (`Host=localhost;Database=orderly;Username=postgres;Password=postgres`). To use a hosted database instead, set it once with user secrets. Both the `Host=...` form and the `postgresql://...` URL that hosts like Neon show are accepted:
+
+```bash
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "postgresql://user:password@host/dbname?sslmode=require" --project src/OrderManagement.API
+```
 
 ### 2b. Run everything with Docker
 
@@ -213,9 +217,29 @@ dotnet test
 
 The tests cover order placement, stock handling, status transitions, the order timeline, tracking numbers, idempotent retries, live events, status counts, CSV export (including formula neutralisation), ownership rules, product search/paging/categories/low stock, registration, login and password changes, validators, and password hashing. Services are tested against in-memory fake repositories, with Moq used for the Unit of Work, current user, token service and password hasher.
 
+## Deploying to Vercel with a free Neon database
+
+Vercel can run the repository's `Dockerfile` as a container (Container runtime, beta), so the API and the web UI deploy together. [Neon](https://neon.com) provides a free PostgreSQL database with no credit card.
+
+1. **Create the database.** Sign up at neon.com (GitHub or Google sign-in works), create a project (pick the AWS US East region, close to Vercel's default `iad1`), and click **Connect**. Leave **Connection pooling** on and copy the connection string. It looks like `postgresql://user:password@ep-xxx-pooler.us-east-1.aws.neon.tech/neondb?sslmode=require`; the app accepts it as-is.
+2. **Import the repository in Vercel.** Add New → Project → choose the repo. Vercel detects the root `Dockerfile` and uses the Container preset.
+3. **Set environment variables** (Project → Settings → Environment Variables):
+
+   | Name | Value |
+   |---|---|
+   | `PORT` | `8080` (the container listens on 8080 as a non-root user) |
+   | `ConnectionStrings__DefaultConnection` | the Neon connection string |
+   | `Jwt__Key` | a random string of at least 32 characters |
+   | `Seed__AdminPassword` | the admin password to create on first start |
+   | `Seed__DemoData` | `true` for sample customers and orders (optional) |
+
+4. **Deploy.** On first start the app creates the tables, the admin user and the sample products. Sign in as `admin@ordermanagement.local`.
+
+Things to know: instances scale to zero when idle, so the first request after a quiet period is slower; the live event stream is closed at the function's maximum duration and the UI reconnects on its own; with more than one instance running, live events only reach clients connected to the same instance.
+
 ## Deploying to Azure
 
-1. Create an **Azure SQL Database** and a **Linux App Service** (.NET 8).
+1. Create an **Azure Database for PostgreSQL** (or use Neon) and a **Linux App Service** (.NET 8).
 2. In the App Service **Configuration**, set:
    - `ConnectionStrings__DefaultConnection`
    - `Jwt__Key` (a random string of at least 32 characters)

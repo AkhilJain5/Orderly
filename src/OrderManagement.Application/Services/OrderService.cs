@@ -188,8 +188,8 @@ public class OrderService : IOrderService
             : _currentUser.CustomerId ?? throw new ForbiddenException();
 
         var status = includeStatus ? query.Status : null;
-        var from = query.FromDate;
-        var to = query.ToDate;
+        var from = AsUtc(query.FromDate);
+        var to = AsUtc(query.ToDate);
         var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim().ToLower();
         var searchNames = _currentUser.IsAdmin;
 
@@ -241,6 +241,18 @@ public class OrderService : IOrderService
         return _currentUser.CustomerId
                ?? throw new ForbiddenException("Only customers can place orders for themselves.");
     }
+
+    /// <summary>
+    /// Dates in the query string arrive without a time zone. They're treated as UTC (as all stored dates are),
+    /// which PostgreSQL's "timestamp with time zone" requires.
+    /// </summary>
+    private static DateTime? AsUtc(DateTime? value) => value switch
+    {
+        null => null,
+        { Kind: DateTimeKind.Utc } v => v,
+        { Kind: DateTimeKind.Local } v => v.ToUniversalTime(),
+        var v => DateTime.SpecifyKind(v.Value, DateTimeKind.Utc)
+    };
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
